@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:styliq/core/network/ai_exception.dart';
@@ -10,6 +12,8 @@ import 'package:styliq/features/ai/models/outfit_suggestion.dart';
 import 'package:styliq/features/profile/models/style_profile.dart';
 import 'package:styliq/features/stylist/cubit/stylist_cubit.dart';
 import 'package:styliq/features/wardrobe/models/clothing_item.dart';
+import 'package:styliq/features/weather/cubit/weather_cubit.dart';
+import 'package:styliq/features/weather/data/weather_repository.dart';
 import 'package:styliq/features/weather/data/weather_snapshot.dart';
 
 /// Logic tests for the AI integration (no network, no widgets): response
@@ -441,4 +445,47 @@ void main() {
       await cubit.close();
     });
   });
+
+  group('WeatherCubit & AiService safety', () {
+    test('clears stale snapshot on city switch and survives repo exceptions',
+        () async {
+      final repo = _FakeWeatherRepo((city) async {
+        if (city == 'Cairo, Egypt') return _weather();
+        if (city == 'Boom') throw StateError('network boom');
+        return null;
+      });
+      final cubit = WeatherCubit(repo);
+
+      await cubit.refresh();
+      expect(cubit.state.status, WeatherStatus.ready);
+      expect(cubit.state.city, WeatherCubit.defaultCity);
+      expect(cubit.state.snapshot, isNotNull);
+
+      await cubit.load('Boom');
+      expect(cubit.state.status, WeatherStatus.unavailable);
+      expect(cubit.state.city, 'Boom');
+      expect(cubit.state.snapshot, isNull);
+
+      await cubit.close();
+    });
+
+    test('analyzeGarment rejects empty bytes cleanly', () async {
+      final ai = AiService();
+      await expectLater(
+        ai.analyzeGarment(Uint8List(0)),
+        throwsA(
+          isA<AiException>()
+              .having((e) => e.kind, 'kind', AiErrorKind.invalidImage),
+        ),
+      );
+    });
+  });
+}
+
+class _FakeWeatherRepo extends WeatherRepository {
+  _FakeWeatherRepo(this.handler);
+  final Future<WeatherSnapshot?> Function(String city) handler;
+
+  @override
+  Future<WeatherSnapshot?> fetchForCity(String city) => handler(city);
 }

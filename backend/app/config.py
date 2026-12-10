@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     # Gemini. The key lives ONLY on the server, never in the Flutter app.
     gemini_api_key: str = ""
     # Model names change over time: verify the current one in Google AI Studio.
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-2.5-flash"
     gemini_timeout_s: int = 30
     gemini_max_retries: int = 2
 

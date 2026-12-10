@@ -49,9 +49,13 @@ String weatherSummaryLine(AppL10n l10n, WeatherState state) {
   );
 }
 
-/// "City, Country" for the weather card, or a placeholder while loading.
+/// "City, Country" for the weather card, or an honest status line.
 String weatherPlaceLine(AppL10n l10n, WeatherState state) {
   final snapshot = state.snapshot;
   if (snapshot != null) return snapshot.placeName;
-  return l10n.tr('Locating your city…', 'جارٍ تحديد مدينتك…');
+  if (state.status == WeatherStatus.loading) {
+    return l10n.tr('Locating your city…', 'جارٍ تحديد مدينتك…');
+  }
+  if (state.city.isNotEmpty) return state.city;
+  return l10n.tr('Weather unavailable', 'بيانات الطقس غير متاحة');
 }

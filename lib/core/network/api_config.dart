@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
 /// Connection settings for the StyliQ AI service (the FastAPI backend in
 /// `backend/`). Override at build/run time instead of editing code:
 ///
@@ -14,10 +18,19 @@
 class ApiConfig {
   const ApiConfig._();
 
+  static const bool _hasCustomUrl = bool.hasEnvironment('STYLIQ_API_URL');
+
   static const String baseUrl = String.fromEnvironment(
     'STYLIQ_API_URL',
     defaultValue: 'http://10.0.2.2:8000',
   );
+
+  /// Platform-appropriate base URL when `STYLIQ_API_URL` is not overridden.
+  static String get resolvedBaseUrl {
+    if (_hasCustomUrl) return baseUrl;
+    if (!kIsWeb && Platform.isAndroid) return 'http://10.0.2.2:8000';
+    return 'http://localhost:8000';
+  }
 
   /// Optional shared secret, sent as `X-API-Key` (see APP_TOKEN in backend/.env).
   static const String apiKey = String.fromEnvironment('STYLIQ_API_KEY');

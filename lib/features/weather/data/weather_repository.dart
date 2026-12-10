@@ -75,7 +75,7 @@ class WeatherRepository {
       _cache[key] = _CachedWeather(snapshot, snapshot.fetchedAt);
       return snapshot;
     } catch (_) {
-      return null;
+      return cached?.snapshot;
     }
   }
 
@@ -106,9 +106,12 @@ class WeatherRepository {
     final hourly = forecast['hourly'];
     if (hourly is! Map<String, dynamic>) return 0;
     final values = hourly['precipitation_probability'];
-    if (values is! List) return 0;
+    if (values is! List || values.isEmpty) return 0;
+    final start = DateTime.now().hour.clamp(0, values.length - 1);
+    final window = values.skip(start).take(12).toList();
+    final slice = window.isNotEmpty ? window : values.take(12);
     var max = 0;
-    for (final value in values.take(12)) {
+    for (final value in slice) {
       if (value is num && value.toInt() > max) max = value.toInt();
     }
     return max;
@@ -118,12 +121,16 @@ class WeatherRepository {
     final client = _clientFactory();
     client.connectionTimeout = const Duration(seconds: 8);
     try {
-      final request = await client.getUrl(uri);
-      final response = await request.close().timeout(const Duration(seconds: 12));
-      if (response.statusCode != HttpStatus.ok) return null;
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body);
-      return decoded is Map<String, dynamic> ? decoded : null;
+      return await () async {
+        final request = await client.getUrl(uri);
+        final response = await request.close();
+        if (response.statusCode != HttpStatus.ok) return null;
+        final body = await response.transform(utf8.decoder).join();
+        final decoded = jsonDecode(body);
+        return decoded is Map<String, dynamic> ? decoded : null;
+      }().timeout(const Duration(seconds: 12));
+    } catch (_) {
+      return null;
     } finally {
       client.close(force: true);
     }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -130,13 +131,21 @@ class _AiClothingAnalysisScreenState extends State<AiClothingAnalysisScreen> {
     });
     final service = _aiService();
     try {
-      final result = await service.analyzeGarment(bytes);
+      final result = await service
+          .analyzeGarment(bytes)
+          .timeout(const Duration(seconds: 65));
       if (!mounted || attempt != _attempt) return;
       setState(() {
         _apply(result);
         _aiFilled = true;
         _edited.clear();
         _phase = _Phase.ready;
+      });
+    } on TimeoutException catch (e) {
+      if (!mounted || attempt != _attempt) return;
+      setState(() {
+        _error = AiException(AiErrorKind.timeout, e.message ?? 'timeout');
+        _phase = _Phase.failed;
       });
     } on AiException catch (e) {
       if (!mounted || attempt != _attempt) return;
@@ -339,7 +348,7 @@ class _AiClothingAnalysisScreenState extends State<AiClothingAnalysisScreen> {
     try {
       final cubit = maybeReadCubit<WardrobeCubit>(context);
       if (cubit != null) {
-        await cubit.addItem(
+        final saved = await cubit.addItem(
           name: _name,
           nameAr: _nameAr,
           categorySlug: _categorySlug,
@@ -360,6 +369,20 @@ class _AiClothingAnalysisScreenState extends State<AiClothingAnalysisScreen> {
           isAssetImage: widget.stagedImageBytes == null,
           imageBytes: widget.stagedImageBytes,
         );
+        if (!mounted) return;
+        if (saved == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                l10n.tr(
+                  'Could not save garment. Please try again.',
+                  'تعذّر حفظ القطعة. حاول مرة أخرى.',
+                ),
+              ),
+            ),
+          );
+          return;
+        }
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -373,6 +396,18 @@ class _AiClothingAnalysisScreenState extends State<AiClothingAnalysisScreen> {
         ),
       );
       Navigator.of(context).maybePop();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.tr(
+              'Could not save garment. Please try again.',
+              'تعذّر حفظ القطعة. حاول مرة أخرى.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }

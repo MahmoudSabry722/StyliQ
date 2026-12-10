@@ -18,7 +18,7 @@ class AiService {
 
   static Dio _defaultDio() => Dio(
     BaseOptions(
-      baseUrl: ApiConfig.baseUrl,
+      baseUrl: ApiConfig.resolvedBaseUrl,
       connectTimeout: ApiConfig.connectTimeout,
       sendTimeout: ApiConfig.sendTimeout,
       receiveTimeout: ApiConfig.receiveTimeout,
@@ -31,42 +31,58 @@ class AiService {
     Uint8List imageBytes, {
     String filename = 'garment.jpg',
   }) async {
+    if (imageBytes.isEmpty) {
+      throw const AiException(AiErrorKind.invalidImage, 'empty image');
+    }
     try {
+      final isPng = filename.toLowerCase().endsWith('.png');
       final form = FormData.fromMap({
-        'file': MultipartFile.fromBytes(imageBytes, filename: filename),
+        'file': MultipartFile.fromBytes(
+          imageBytes,
+          filename: filename,
+          contentType: DioMediaType('image', isPng ? 'png' : 'jpeg'),
+        ),
       });
-      final res = await _dio.post<Map<String, dynamic>>(
+      final res = await _dio.post<dynamic>(
         '/analyze-garment',
         data: form,
       );
       final data = res.data;
-      if (data == null) {
-        throw const AiException(AiErrorKind.unknown, 'empty response body');
+      if (data is! Map) {
+        throw const AiException(AiErrorKind.unknown, 'invalid response body');
       }
-      return GarmentAnalysisResult.fromJson(data);
+      return GarmentAnalysisResult.fromJson(Map<String, dynamic>.from(data));
+    } on AiException {
+      rethrow;
     } on DioException catch (e) {
       throw mapDioException(e);
     } on FormatException catch (e) {
       throw AiException(AiErrorKind.unknown, e.message);
+    } catch (e) {
+      throw AiException(AiErrorKind.unknown, '$e');
     }
   }
 
   /// Asks for outfit ideas. [request] is built by `RecommendPayload.build`.
   Future<RecommendResult> recommend(Map<String, dynamic> request) async {
     try {
-      final res = await _dio.post<Map<String, dynamic>>(
+      final res = await _dio.post<dynamic>(
         '/recommend',
         data: request,
       );
       final data = res.data;
-      if (data == null) {
-        throw const AiException(AiErrorKind.unknown, 'empty response body');
+      if (data is! Map) {
+        throw const AiException(AiErrorKind.unknown, 'invalid response body');
       }
-      return RecommendResult.fromJson(data);
+      return RecommendResult.fromJson(Map<String, dynamic>.from(data));
+    } on AiException {
+      rethrow;
     } on DioException catch (e) {
       throw mapDioException(e);
     } on FormatException catch (e) {
       throw AiException(AiErrorKind.unknown, e.message);
+    } catch (e) {
+      throw AiException(AiErrorKind.unknown, '$e');
     }
   }
 }
@@ -85,10 +101,15 @@ AiException mapDioException(DioException e) {
     case DioExceptionType.cancel:
       return const AiException(AiErrorKind.unknown, 'cancelled');
     case DioExceptionType.unknown:
+      final msg = '${e.error} ${e.message ?? ''}';
+      final isNet = msg.contains('SocketException') ||
+          msg.contains('HandshakeException') ||
+          msg.contains('HttpException') ||
+          msg.contains('OSError') ||
+          msg.contains('Connection refused') ||
+          msg.contains('Failed host lookup');
       return AiException(
-        e.error.toString().contains('SocketException')
-            ? AiErrorKind.network
-            : AiErrorKind.unknown,
+        isNet ? AiErrorKind.network : AiErrorKind.unknown,
         e.message ?? '',
       );
     case DioExceptionType.badResponse:

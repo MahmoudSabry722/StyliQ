@@ -3,10 +3,12 @@ import 'package:styliq/core/locale/app_strings.dart';
 import 'package:styliq/core/theme/app_text_styles.dart';
 import 'package:styliq/core/theme/styliq_colors.dart';
 import 'package:styliq/core/widgets/styliq_widgets.dart';
+import 'package:styliq/features/ai/data/weather_advice.dart';
 import 'package:styliq/features/profile/cubit/profile_cubit.dart';
 import 'package:styliq/features/profile/screens/edit_profile_screen.dart';
 import 'package:styliq/features/stylist/screens/ai_stylist_screen.dart';
 import 'package:styliq/features/weather/cubit/weather_cubit.dart';
+import 'package:styliq/features/weather/data/weather_snapshot.dart';
 import 'package:styliq/features/weather/weather_text.dart';
 
 class WeatherScreen extends StatefulWidget {
@@ -29,15 +31,132 @@ class _WeatherScreenState extends State<WeatherScreen> {
     if (saved != null) {
       _atmosphericFilter = saved;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final cubit = maybeReadCubit<WeatherCubit>(context);
+      if (cubit != null && cubit.state.status == WeatherStatus.idle) {
+        final city =
+            maybeReadCubit<ProfileCubit>(context)?.state.profile.city.trim() ??
+                '';
+        cubit.load(city.isNotEmpty ? city : WeatherCubit.defaultCity);
+      }
+    });
   }
 
   /// Asks for a fresh reading for the city on the signed-in profile.
   void _refreshWeather() {
     final cubit = maybeReadCubit<WeatherCubit>(context);
+    if (cubit == null) return;
     final city =
-        maybeReadCubit<ProfileCubit>(context)?.state.profile.city ?? '';
-    if (cubit == null || city.isEmpty) return;
-    cubit.load(city, force: true);
+        maybeReadCubit<ProfileCubit>(context)?.state.profile.city.trim() ?? '';
+    cubit.load(city.isNotEmpty ? city : WeatherCubit.defaultCity, force: true);
+  }
+
+  _WeatherGuidance _guidance(AppL10n l10n, WeatherSnapshot? snapshot) {
+    if (snapshot == null) {
+      return _WeatherGuidance(
+        badge: l10n.tr('BALANCED THERMAL', 'توازن حراري'),
+        headline: l10n.tr(
+          'Breathable Base + Light Outer Layer + Structured Trousers',
+          'طبقة أساسية مسامية + طبقة خارجية خفيفة + بنطال محدد القصة',
+        ),
+        summary: l10n.tr(
+          'Live climate data is currently unavailable. Balanced, adaptable layers keep your look comfortable indoors and out.',
+          'بيانات الطقس المباشرة غير متاحة حالياً. الطبقات المتوازنة تحافظ على راحتك وأناقتك في الداخل والخارج.',
+        ),
+        outerTitle: l10n.tr('Light Blazer or Trench', 'بليزر خفيف أو ترينش'),
+        baseTitle: l10n.tr('Cotton Shirt or Fine Knit', 'قميص قطني أو تريكو خفيف'),
+        shoesTitle: l10n.tr('Leather Loafers or Sneakers', 'حذاء لوفرز أو سنيكرز'),
+        shoesBadge: l10n.tr('VERSATILE', 'متعدد الاستخدام'),
+        note: l10n.tr(
+          'Neutral breathable layers keep your silhouette versatile until live weather sync resumes.',
+          'الطبقات المحايدة المسامية تحافظ على مرونة إطلالتك حتى عودة بيانات الطقس الحية.',
+        ),
+      );
+    }
+
+    final t = snapshot.temperatureC;
+    final wet = WeatherAdvice.isRain(snapshot.weatherCode) ||
+        WeatherAdvice.isSnow(snapshot.weatherCode) ||
+        snapshot.rainChancePercent >= 50;
+    final isAr = l10n.isArabic;
+    final feel = WeatherAdvice.feelLabel(t, isArabic: isAr).toUpperCase();
+
+    if (t < 14) {
+      return _WeatherGuidance(
+        badge: '$feel · ${snapshot.temperatureRound}°C',
+        headline: l10n.tr(
+          'Wool Overcoat + Knit Layer + Tailored Trousers',
+          'معطف صوف + طبقة تريكو + بنطال مفصّل',
+        ),
+        summary: WeatherAdvice.hint(t, snapshot.weatherCode, isArabic: isAr),
+        outerTitle: l10n.tr(
+          wet ? 'Water-Resistant Coat or Trench' : 'Tailored Wool Overcoat',
+          wet ? 'معطف مقاوم للمطر أو ترينش' : 'معطف صوف مفصّل',
+        ),
+        baseTitle: l10n.tr('Cashmere or Heavy Cotton Knit', 'تريكو كشمير أو قطن دافئ'),
+        shoesTitle: l10n.tr(
+          wet ? 'Weatherproof Leather Boots' : 'Ankle Leather Boots',
+          wet ? 'بوت جلد مقاوم للماء' : 'بوت جلد قصير',
+        ),
+        shoesBadge: l10n.tr(
+          wet ? 'WET GUARD' : 'WARMTH',
+          wet ? 'مقاوم للمطر' : 'دفء',
+        ),
+        note: l10n.tr(
+          'At ${snapshot.temperatureRound}°C (feels like ${snapshot.feelsLikeRound}°C), structured insulation holds warmth without bulk.',
+          'عند ${snapshot.temperatureRound}°م (المحسوسة ${snapshot.feelsLikeRound}°م)، العزل المنظّم يحفظ الدفء دون ثقل.',
+        ),
+      );
+    }
+
+    if (t < 24) {
+      return _WeatherGuidance(
+        badge: '$feel · ${snapshot.temperatureRound}°C',
+        headline: l10n.tr(
+          'Light Jacket or Blazer + Breathable Top + Chinos',
+          'جاكيت خفيف أو بليزر + بلوزة مسامية + بنطال',
+        ),
+        summary: WeatherAdvice.hint(t, snapshot.weatherCode, isArabic: isAr),
+        outerTitle: l10n.tr(
+          wet ? 'Light Rain Trench' : 'Unstructured Blazer or Overshirt',
+          wet ? 'ترينش خفيف للمطر' : 'بليزر مرن أو أوفرشيرت',
+        ),
+        baseTitle: l10n.tr('Cotton Poplin or Silk Blouse', 'قميص قطن أو بلوزة حرير'),
+        shoesTitle: l10n.tr(
+          wet ? 'Closed Leather Loafers' : 'Loafers or Clean Sneakers',
+          wet ? 'لوفرز جلد مغلق' : 'لوفرز أو سنيكرز أنيق',
+        ),
+        shoesBadge: l10n.tr(
+          wet ? 'RAIN READY' : 'ALL-DAY',
+          wet ? 'مناسب للمطر' : 'مريح طوال اليوم',
+        ),
+        note: l10n.tr(
+          'At ${snapshot.temperatureRound}°C with ${snapshot.windRound} km/h wind, a light removable outer layer adapts smoothly.',
+          'عند ${snapshot.temperatureRound}°م مع رياح ${snapshot.windRound} كم/س، الطبقة الخارجية الخفيفة تمنحك مرونة كاملة.',
+        ),
+      );
+    }
+
+    return _WeatherGuidance(
+      badge: '$feel · ${snapshot.temperatureRound}°C',
+      headline: l10n.tr(
+        'Breathable Linen Shirt + Light Trousers + Open Footwear',
+        'قميص كتان مسامي + بنطال خفيف + حذاء مريح',
+      ),
+      summary: WeatherAdvice.hint(t, snapshot.weatherCode, isArabic: isAr),
+      outerTitle: l10n.tr(
+        wet ? 'Packable Rain Shell' : 'Optional Light Overshirt',
+        wet ? 'جاكيت مطر خفيف' : 'طبقة خفيفة اختيارية',
+      ),
+      baseTitle: l10n.tr('Linen or Light Cotton Tee', 'كتان أو تيشيرت قطن خفيف'),
+      shoesTitle: l10n.tr('Breathable Loafers or Sandals', 'لوفرز مسامي أو صندل'),
+      shoesBadge: l10n.tr('AIRFLOW', 'تهوية عالية'),
+      note: l10n.tr(
+        'Warm ${snapshot.temperatureRound}°C air favors natural linen and cotton weaves to stay cool.',
+        'الأجواء الدافئة (${snapshot.temperatureRound}°م) تفضل أقمشة الكتان والقطن الطبيعي للانتعاش.',
+      ),
+    );
   }
 
   @override
@@ -47,6 +166,11 @@ class _WeatherScreenState extends State<WeatherScreen> {
     final weatherState =
         maybeWatchCubit<WeatherCubit>(context)?.state ?? const WeatherState();
     final snapshot = weatherState.snapshot;
+    final isLoading =
+        weatherState.status == WeatherStatus.loading && snapshot == null;
+    final isUnavailable =
+        weatherState.status == WeatherStatus.unavailable && snapshot == null;
+    final guidance = _guidance(l10n, snapshot);
     return Scaffold(
       backgroundColor: c.background,
       body: SafeArea(
@@ -136,14 +260,24 @@ class _WeatherScreenState extends State<WeatherScreen> {
                         ),
                       ),
                       const Spacer(),
-                      GestureDetector(
-                        onTap: _refreshWeather,
-                        child: Icon(
-                          Icons.refresh,
-                          size: 15,
-                          color: c.accentStrong,
+                      if (isLoading)
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: c.accentStrong,
+                          ),
+                        )
+                      else
+                        GestureDetector(
+                          onTap: _refreshWeather,
+                          child: Icon(
+                            Icons.refresh,
+                            size: 15,
+                            color: c.accentStrong,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -270,10 +404,15 @@ class _WeatherScreenState extends State<WeatherScreen> {
                       Expanded(
                         child: Text(
                           snapshot == null
-                              ? l10n.tr(
-                                  'Weather data unavailable',
-                                  'بيانات الطقس غير متاحة',
-                                )
+                              ? (isLoading
+                                  ? l10n.tr(
+                                      'Fetching live weather…',
+                                      'جارٍ جلب حالة الطقس…',
+                                    )
+                                  : l10n.tr(
+                                      'Weather data unavailable • Tap refresh to retry',
+                                      'بيانات الطقس غير متاحة • اضغط تحديث للمحاولة',
+                                    ))
                               : l10n.tr(
                                   'Humidity: ${snapshot.humidityPercent}% • Live from Open-Meteo',
                                   'الرطوبة: ${snapshot.humidityPercent}٪ • بيانات حية من Open-Meteo',
@@ -281,7 +420,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                           style: l10n.style(
                             AppTextStyles.body.copyWith(
                               fontSize: 11,
-                              color: c.textSecondary,
+                              color: isUnavailable ? c.error : c.textSecondary,
                             ),
                           ),
                         ),
@@ -346,7 +485,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
-                          l10n.tr('BALANCED THERMAL', 'توازن حراري'),
+                          guidance.badge,
                           style: l10n.caps.copyWith(
                             fontSize: 8,
                             color: c.chipText,
@@ -357,10 +496,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    l10n.tr(
-                      'Mid-weight Wool Coat + Silk Base Layer + Structured Trousers',
-                      'معطف صوف متوسط + طبقة حرير أساسية + بنطال محدد القصة',
-                    ),
+                    guidance.headline,
                     style: l10n.style(
                       AppTextStyles.headlineSerif.copyWith(
                         color: c.textPrimary,
@@ -369,10 +505,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    l10n.tr(
-                      'No heavy water resistance required for diurnal movement. Evening temperates gently settle towards 12°C in the 8th Arrondissement — a tailored double-faced cashmere or camel overcoat provides optimal thermal poise.',
-                      'لا حاجة لحماية ثقيلة من المطر نهاراً. تنخفض الحرارة مساءً إلى ١٢°م — معطف كشمير أو صوف جملي مزدوج الوجه يمنحك دفئاً مثالياً وأناقة متزنة.',
-                    ),
+                    guidance.summary,
                     style: l10n.style(
                       AppTextStyles.body.copyWith(color: c.textSecondary),
                     ),
@@ -472,30 +605,21 @@ class _WeatherScreenState extends State<WeatherScreen> {
               icon: Icons.checkroom,
               title: l10n.tr('Outer Shell', 'الطبقة الخارجية'),
               badge: l10n.tr('CRUCIAL', 'أساسي'),
-              sub: l10n.tr(
-                'Tailored Overcoat or Wool Trench',
-                'معطف مفصّل أو ترينش صوف',
-              ),
+              sub: guidance.outerTitle,
             ),
             const SizedBox(height: 8),
             _ReqRow(
               icon: Icons.dry_cleaning,
               title: l10n.tr('Base & Core', 'الطبقة الأساسية'),
               badge: l10n.tr('THERMAL OPT', 'مثالي حرارياً'),
-              sub: l10n.tr(
-                'Silk Blouse or Light Cashmere Knit',
-                'بلوزة حرير أو تريكو كشمير خفيف',
-              ),
+              sub: guidance.baseTitle,
             ),
             const SizedBox(height: 8),
             _ReqRow(
               icon: Icons.hiking,
               title: l10n.tr('Footwear', 'الأحذية'),
-              badge: l10n.tr('DRY PAVEMENT', 'أرضية جافة'),
-              sub: l10n.tr(
-                'Burnished Loafers or Ankle Leather Boots',
-                'حذاء لوفرز أو بوت جلد قصير',
-              ),
+              badge: guidance.shoesBadge,
+              sub: guidance.shoesTitle,
             ),
             const SizedBox(height: 14),
             Container(
@@ -561,10 +685,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          l10n.tr(
-                            'Evening settles towards 12°C; the double-faced camel overcoat preserves line and warmth without bulk.',
-                            'تنخفض الحرارة مساءً إلى ١٢°م؛ المعطف الجملي يحفظ أناقة القصة والدفء دون ثقل.',
-                          ),
+                          guidance.note,
                           style: l10n.style(
                             AppTextStyles.body.copyWith(
                               fontSize: 12,
@@ -753,4 +874,26 @@ class _ReqRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _WeatherGuidance {
+  const _WeatherGuidance({
+    required this.badge,
+    required this.headline,
+    required this.summary,
+    required this.outerTitle,
+    required this.baseTitle,
+    required this.shoesTitle,
+    required this.shoesBadge,
+    required this.note,
+  });
+
+  final String badge;
+  final String headline;
+  final String summary;
+  final String outerTitle;
+  final String baseTitle;
+  final String shoesTitle;
+  final String shoesBadge;
+  final String note;
 }

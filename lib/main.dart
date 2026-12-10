@@ -187,15 +187,16 @@ class _AppViewState extends State<_AppView> {
     final profileState = context.watch<ProfileCubit>().state;
     final theme = AppTheme.build(themeId);
 
-    // Live weather follows the city on the signed-in profile.
+    // Live weather follows the city on the signed-in profile (or falls back
+    // to a default city when none is configured yet).
     final city = profileState.profile.city.trim();
+    final effectiveCity = city.isNotEmpty ? city : WeatherCubit.defaultCity;
     if (profileState.status == ProfileStatus.ready &&
-        city.isNotEmpty &&
-        city != _weatherCity) {
-      _weatherCity = city;
+        effectiveCity != _weatherCity) {
+      _weatherCity = effectiveCity;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        context.read<WeatherCubit>().load(city);
+        context.read<WeatherCubit>().load(effectiveCity);
       });
     }
 

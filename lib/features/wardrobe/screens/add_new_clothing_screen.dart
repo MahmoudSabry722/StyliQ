@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/locale/app_strings.dart';
@@ -40,11 +39,21 @@ class _AddNewClothingScreenState extends State<AddNewClothingScreen> {
     }
   }
 
-  void _openAnalysis({bool manualEntry = false}) {
+  Future<void> _openAnalysis({bool manualEntry = false}) async {
+    var bytes = _stagedImageBytes;
+    if (!manualEntry && bytes == null) {
+      try {
+        final data = await rootBundle.load('assets/images/wardrobe_blouse.jpg');
+        bytes = data.buffer.asUint8List();
+      } catch (_) {
+        bytes = null;
+      }
+    }
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AiClothingAnalysisScreen(
-          stagedImageBytes: _stagedImageBytes,
+          stagedImageBytes: bytes,
           manualEntry: manualEntry,
         ),
       ),

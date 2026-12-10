@@ -36,7 +36,9 @@ def prepare_image(raw: bytes, max_side: int = 1024) -> PreparedImage:
     scale = max_side / max(h, w)
     if scale < 1.0:  # only ever downscale
         bgr = cv2.resize(
-            bgr, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA
+            bgr,
+            (max(1, round(w * scale)), max(1, round(h * scale))),
+            interpolation=cv2.INTER_AREA,
         )
 
     ok, enc = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])

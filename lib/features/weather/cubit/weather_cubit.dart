@@ -24,11 +24,12 @@ class WeatherState extends Equatable {
   WeatherState copyWith({
     WeatherStatus? status,
     WeatherSnapshot? snapshot,
+    bool clearSnapshot = false,
     String? city,
   }) {
     return WeatherState(
       status: status ?? this.status,
-      snapshot: snapshot ?? this.snapshot,
+      snapshot: clearSnapshot ? null : (snapshot ?? this.snapshot),
       city: city ?? this.city,
     );
   }
@@ -40,6 +41,8 @@ class WeatherState extends Equatable {
 /// Holds one live weather reading for the signed-in user's city.
 class WeatherCubit extends Cubit<WeatherState> {
   WeatherCubit(this._repository) : super(const WeatherState());
+
+  static const String defaultCity = 'Cairo, Egypt';
 
   final WeatherRepository _repository;
 
@@ -53,21 +56,44 @@ class WeatherCubit extends Cubit<WeatherState> {
       return;
     }
 
-    emit(state.copyWith(status: WeatherStatus.loading, city: place));
-    final snapshot = await _repository.fetchForCity(place);
-    if (isClosed) return;
-    if (snapshot == null) {
-      emit(state.copyWith(status: WeatherStatus.unavailable));
-      return;
-    }
+    final cityChanged = state.city != place;
     emit(
       state.copyWith(
-        status: WeatherStatus.ready,
-        snapshot: snapshot,
+        status: WeatherStatus.loading,
         city: place,
+        clearSnapshot: cityChanged,
       ),
     );
+    try {
+      final snapshot = await _repository.fetchForCity(place);
+      if (isClosed) return;
+      if (snapshot == null) {
+        emit(
+          state.copyWith(
+            status: WeatherStatus.unavailable,
+            clearSnapshot: cityChanged,
+          ),
+        );
+        return;
+      }
+      emit(
+        state.copyWith(
+          status: WeatherStatus.ready,
+          snapshot: snapshot,
+          city: place,
+        ),
+      );
+    } catch (_) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: WeatherStatus.unavailable,
+          clearSnapshot: cityChanged,
+        ),
+      );
+    }
   }
 
-  Future<void> refresh() => load(state.city, force: true);
+  Future<void> refresh() =>
+      load(state.city.trim().isEmpty ? defaultCity : state.city, force: true);
 }
