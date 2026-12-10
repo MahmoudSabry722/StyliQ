@@ -50,6 +50,11 @@ class RecommendPayload {
     'material': i.material,
   };
 
+  static String _clip(String value, int maxLen) {
+    final trimmed = value.trim();
+    return trimmed.length <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+  }
+
   static Map<String, dynamic> build({
     required Iterable<ClothingItem> wardrobe,
     required StyleProfile style,
@@ -58,6 +63,7 @@ class RecommendPayload {
     int count = 3,
   }) {
     final items = usableItems(wardrobe).take(maxItems);
+    final directives = _clip(style.stylistDirectives, 300);
     return {
       'wardrobe': [for (final i in items) itemToJson(i)],
       'occasion': Occasions.normalize(style.selectedOccasion),
@@ -72,7 +78,8 @@ class RecommendPayload {
       'preferences': {
         'styles': style.preferredStyles,
         'avoided_colors': style.avoidedColors,
-        'mood': style.mood,
+        'mood': _clip(style.mood, 30),
+        if (directives.isNotEmpty) 'directives': directives,
       },
       'count': count.clamp(1, 5),
       'language': isArabic ? 'ar' : 'en',

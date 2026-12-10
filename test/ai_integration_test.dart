@@ -257,6 +257,20 @@ void main() {
       expect((body['preferences'] as Map)['mood'], 'Confident');
     });
 
+    test('clips long mood and forwards stylist directives', () {
+      final body = RecommendPayload.build(
+        wardrobe: wardrobe,
+        style: StyleProfile(
+          mood: 'A' * 50,
+          stylistDirectives: '  Pair with camel coat  ',
+        ),
+        isArabic: false,
+      );
+      final prefs = body['preferences'] as Map<String, dynamic>;
+      expect((prefs['mood'] as String).length, 30);
+      expect(prefs['directives'], 'Pair with camel coat');
+    });
+
     test('omits weather when unknown and caps the wardrobe', () {
       final body = RecommendPayload.build(
           wardrobe: wardrobe, style: style, isArabic: false);

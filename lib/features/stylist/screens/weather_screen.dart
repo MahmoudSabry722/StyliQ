@@ -709,7 +709,10 @@ class _WeatherScreenState extends State<WeatherScreen> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => const AiStylistScreen(autoGenerate: true),
+                    builder: (_) => AiStylistScreen(
+                      autoGenerate: true,
+                      useWeather: _atmosphericFilter,
+                    ),
                   ),
                 );
               },
@@ -719,7 +722,10 @@ class _WeatherScreenState extends State<WeatherScreen> {
               child: GestureDetector(
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => const AiStylistScreen(autoGenerate: true),
+                    builder: (_) => const AiStylistScreen(
+                      autoGenerate: true,
+                      useWeather: false,
+                    ),
                   ),
                 ),
                 child: Text(

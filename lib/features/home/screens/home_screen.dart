@@ -65,11 +65,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _generateNow(List<ClothingItem> items, StyleProfile? style, bool ar) {
+    final effectiveStyle = style ?? const StyleProfile();
     maybeReadCubit<StylistCubit>(context)?.generate(
       wardrobe: items,
-      style: style ?? const StyleProfile(),
+      style: effectiveStyle,
       isArabic: ar,
-      weather: maybeReadCubit<WeatherCubit>(context)?.state.snapshot,
+      weather: effectiveStyle.atmosphericFilterEnabled
+          ? maybeReadCubit<WeatherCubit>(context)?.state.snapshot
+          : null,
     );
   }
 
