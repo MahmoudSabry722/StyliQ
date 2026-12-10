@@ -1,122 +1,235 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-void main() {
-  runApp(const MyApp());
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'core/data/preferences_repository.dart';
+import 'core/database/app_database.dart';
+import 'core/locale/locale_cubit.dart';
+import 'core/storage/local_image_storage.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/theme_cubit.dart';
+import 'core/widgets/styliq_widgets.dart';
+import 'features/ai/data/ai_service.dart';
+import 'features/auth/cubit/auth_cubit.dart';
+import 'features/auth/data/firebase_auth_repository.dart';
+import 'features/auth/screens/auth_welcome_screen.dart';
+import 'features/auth/screens/create_account_screen.dart';
+import 'features/auth/screens/email_verification_screen.dart';
+import 'features/auth/screens/forgot_password_screen.dart';
+import 'features/auth/screens/guest_mode_screen.dart';
+import 'features/auth/screens/login_screen.dart';
+import 'features/entry/screens/onboarding_screen.dart';
+import 'features/entry/screens/splash_screen.dart';
+import 'features/entry/screens/welcome_screen.dart';
+import 'features/home/screens/home_screen.dart';
+import 'features/notifications/cubit/notifications_cubit.dart';
+import 'features/notifications/data/notifications_repository.dart';
+import 'features/profile/cubit/profile_cubit.dart';
+import 'features/profile/data/profile_repository.dart';
+import 'features/profile/screens/profile_screen.dart';
+import 'features/profile/screens/style_onboarding_screen.dart';
+import 'features/stylist/cubit/stylist_cubit.dart';
+import 'features/wardrobe/cubit/wardrobe_cubit.dart';
+import 'features/wardrobe/data/wardrobe_repository.dart';
+import 'features/weather/cubit/weather_cubit.dart';
+import 'features/weather/data/weather_repository.dart';
+import 'firebase_options.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Only read SharedPreferences before the first frame so Theme & Locale are
+  // ready synchronously, while SQLite & media storage initialize asynchronously
+  // after runApp() renders the splash screen immediately.
+  final prefs = await SharedPreferences.getInstance();
+  registerProfileScreenFactory(() => const ProfileScreen());
+  // A signed-in account keeps its session across restarts. Bind it before the
+  // first profile load so the right account's wardrobe opens.
+  await FirebaseAuthRepository().restoreSession();
+  runApp(StyliQApp(prefs: prefs));
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class StyliQApp extends StatelessWidget {
+  const StyliQApp({
+    super.key,
+    required this.prefs,
+    this.database,
+    this.imageStorage,
+    this.initialTheme,
+    this.initialArabic,
+    this.initialProfileState,
+    this.initialWardrobeState,
+    this.initialNotificationsState,
+    this.aiService,
+  });
 
-  // This widget is the root of your application.
+  final SharedPreferences prefs;
+  final AppDatabase? database;
+  final LocalImageStorage? imageStorage;
+  final StyliQThemeId? initialTheme;
+  final bool? initialArabic;
+  final ProfileState? initialProfileState;
+  final WardrobeState? initialWardrobeState;
+  final NotificationsState? initialNotificationsState;
+
+  /// Injectable for tests; the default talks to the real AI backend.
+  final AiService? aiService;
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+    final db = database ?? AppDatabase.instance;
+    final storage = imageStorage ?? LocalImageStorage.instance;
+    // Warm up image storage directories asynchronously without blocking UI.
+    unawaited(storage.init());
+    final prefsRepo = PreferencesRepository(
+      database: db,
+      sharedPreferences: prefs,
+    );
+    final profileRepo = ProfileRepository(database: db, imageStorage: storage);
+    final wardrobeRepo = WardrobeRepository(
+      database: db,
+      imageStorage: storage,
+    );
+    final notificationsRepo = NotificationsRepository(database: db);
+    final ai = aiService ?? AiService();
+
+    return RepositoryProvider<AiService>.value(
+      value: ai,
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(
+            create: (_) => LocaleCubit(
+              prefs,
+              prefsRepo: prefsRepo,
+              initialArabic: initialArabic,
+            ),
+          ),
+          BlocProvider(
+            create: (_) => ThemeCubit(
+              prefs,
+              prefsRepo: prefsRepo,
+              initialTheme: initialTheme,
+            ),
+          ),
+          BlocProvider(
+            create: (_) => AuthCubit(
+              FirebaseAuthRepository(profileRepository: profileRepo),
+            ),
+          ),
+          BlocProvider(create: (_) => WeatherCubit(WeatherRepository())),
+          BlocProvider(
+            create: (_) {
+              final cubit = ProfileCubit(
+                profileRepo,
+                initialState: initialProfileState,
+              );
+              if (initialProfileState == null) {
+                cubit.load();
+              }
+              return cubit;
+            },
+          ),
+          BlocProvider(
+            create: (_) {
+              final cubit = WardrobeCubit(
+                wardrobeRepo,
+                preferencesRepo: prefsRepo,
+                initialState: initialWardrobeState,
+              );
+              if (initialWardrobeState == null) {
+                cubit.load();
+              }
+              return cubit;
+            },
+          ),
+          BlocProvider(
+            create: (_) {
+              final cubit = NotificationsCubit(
+                notificationsRepo,
+                initialState: initialNotificationsState,
+              );
+              if (initialNotificationsState == null) {
+                cubit.load();
+              }
+              return cubit;
+            },
+          ),
+          BlocProvider(create: (_) => StylistCubit(ai: ai)),
+        ],
+        child: const _AppView(),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+class _AppView extends StatefulWidget {
+  const _AppView();
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<_AppView> createState() => _AppViewState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _AppViewState extends State<_AppView> {
+  // Stable key: Navigator is never recreated on theme/locale change.
+  final _navKey = GlobalKey<NavigatorState>();
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
+  /// City the weather cubit was last asked about.
+  String? _weatherCity;
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
+    final isArabic = context.watch<LocaleCubit>().state;
+    final themeId = context.watch<ThemeCubit>().state;
+    final profileState = context.watch<ProfileCubit>().state;
+    final theme = AppTheme.build(themeId);
+
+    // Live weather follows the city on the signed-in profile.
+    final city = profileState.profile.city.trim();
+    if (profileState.status == ProfileStatus.ready &&
+        city.isNotEmpty &&
+        city != _weatherCity) {
+      _weatherCity = city;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<WeatherCubit>().load(city);
+      });
+    }
+
+    return MaterialApp(
+      title: 'StyliQ',
+      debugShowCheckedModeBanner: false,
+      navigatorKey: _navKey,
+      theme: theme,
+      locale: isArabic ? const Locale('ar') : const Locale('en'),
+      supportedLocales: const [Locale('en'), Locale('ar')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      // Directionality wraps every route automatically.
+      builder: (context, child) => Directionality(
+        textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: child!,
       ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
+      initialRoute: '/',
+      routes: {
+        '/': (_) => const SplashScreen(),
+        '/welcome': (_) => const WelcomeScreen(),
+        '/onboarding': (_) => const OnboardingScreen(),
+        '/auth-welcome': (_) => const AuthWelcomeScreen(),
+        '/create-account': (_) => const CreateAccountScreen(),
+        '/login': (_) => const LoginScreen(),
+        '/guest': (_) => const GuestModeScreen(),
+        '/verify-email': (_) => const EmailVerificationScreen(),
+        '/forgot-password': (_) => const ForgotPasswordScreen(),
+        '/style-onboarding': (_) => const StyleOnboardingScreen(),
+        '/home': (_) => const HomeScreen(),
+      },
     );
   }
 }

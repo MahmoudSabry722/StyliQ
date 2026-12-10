@@ -1,4 +1,4 @@
-# styli_q
+# styliq
 
 A new Flutter project.
 
