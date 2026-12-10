@@ -169,7 +169,7 @@ class _AiClothingAnalysisScreenState extends State<AiClothingAnalysisScreen> {
     _nameAr = r.nameAr;
     _categorySlug = r.categorySlug;
     _itemType = r.itemType;
-    _colorName = r.colorName;
+    _colorName = r.colorName.isNotEmpty ? r.colorName : 'Neutral';
     _colorNameAr = r.colorNameAr;
     _colorHex = r.colorHex;
     _secondaryColor = r.secondaryColor;
@@ -304,6 +304,9 @@ class _AiClothingAnalysisScreenState extends State<AiClothingAnalysisScreen> {
     );
     if (selected != null && mounted) {
       setState(() {
+        if (selected != _categorySlug) {
+          _itemType = '';
+        }
         _categorySlug = selected;
         _edited.add('category');
       });

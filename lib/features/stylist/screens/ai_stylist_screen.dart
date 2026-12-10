@@ -31,11 +31,18 @@ import 'package:styliq/features/weather/weather_text.dart';
 /// Loading, errors and an offline backend are handled on screen; the user can
 /// always retry or go to the wardrobe instead.
 class AiStylistScreen extends StatefulWidget {
-  const AiStylistScreen({super.key, this.autoGenerate = false});
+  const AiStylistScreen({
+    super.key,
+    this.autoGenerate = false,
+    this.useWeather = true,
+  });
 
   /// Generate as soon as the screen opens (used at the end of the
   /// occasion -> preferences -> weather flow).
   final bool autoGenerate;
+
+  /// When false (e.g. user tapped "Skip Weather Constraint"), omits weather.
+  final bool useWeather;
 
   @override
   State<AiStylistScreen> createState() => _AiStylistScreenState();
@@ -69,11 +76,15 @@ class _AiStylistScreenState extends State<AiStylistScreen> {
       profile?.saveStyleProfile(style);
     }
     setState(() => _selected = 0);
+    final includeWeather =
+        widget.useWeather && style.atmosphericFilterEnabled;
     stylist.generate(
       wardrobe: wardrobe,
       style: style,
       isArabic: AppL10n.read(context).isArabic,
-      weather: maybeReadCubit<WeatherCubit>(context)?.state.snapshot,
+      weather: includeWeather
+          ? maybeReadCubit<WeatherCubit>(context)?.state.snapshot
+          : null,
     );
   }
 

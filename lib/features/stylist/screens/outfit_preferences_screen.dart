@@ -17,8 +17,10 @@ class OutfitPreferencesScreen extends StatefulWidget {
 }
 
 class _OutfitPreferencesScreenState extends State<OutfitPreferencesScreen> {
+  static const Set<String> _toneKeys = {'Camel', 'Ivory', 'Charcoal', 'Olive'};
+
   Set<String> _archetypes = StyleVocabulary.defaults.toSet();
-  final Set<String> _tones = {'Camel', 'Ivory', 'Charcoal', 'Olive'};
+  Set<String> _tones = {'Camel', 'Ivory', 'Charcoal', 'Olive'};
   String _formality = 'Smart Casual';
   String _climate = 'Balanced';
   String _silhouette = 'Relaxed';
@@ -32,6 +34,10 @@ class _OutfitPreferencesScreenState extends State<OutfitPreferencesScreen> {
     if (sp != null) {
       if (sp.preferredStyles.isNotEmpty) {
         _archetypes = StyleVocabulary.normalizeToSet(sp.preferredStyles);
+      }
+      final savedTones = sp.preferredColors.where(_toneKeys.contains).toSet();
+      if (savedTones.isNotEmpty) {
+        _tones = savedTones;
       }
       _formality = sp.formalityLevel;
       _climate = sp.climateRigidity;
@@ -55,6 +61,7 @@ class _OutfitPreferencesScreenState extends State<OutfitPreferencesScreen> {
     await cubit.saveStyleProfile(
       cubit.state.styleProfile.copyWith(
         preferredStyles: StyleVocabulary.normalize(_archetypes),
+        preferredColors: _tones.toList(growable: false),
         formalityLevel: _formality,
         climateRigidity: _climate,
         silhouetteVolume: _silhouette,

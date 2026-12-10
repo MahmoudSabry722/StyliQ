@@ -77,9 +77,13 @@ class GeminiService:
                 resp = await self._client.aio.models.generate_content(
                     model=self.model, contents=contents, config=config
                 )
-                text = resp.text
+                text = (resp.text or "").strip()
                 if not text:
                     raise GeminiError("empty response from Gemini")
+                if text.startswith("```"):
+                    lines = text.splitlines()
+                    if len(lines) >= 3 and lines[-1].strip().startswith("```"):
+                        text = "\n".join(lines[1:-1]).strip()
                 return schema.model_validate_json(text)
             except GeminiError:
                 raise

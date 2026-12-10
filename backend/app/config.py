@@ -12,8 +12,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     # Model names change over time: verify the current one in Google AI Studio.
     gemini_model: str = "gemini-2.5-flash"
-    gemini_timeout_s: int = 30
-    gemini_max_retries: int = 2
+    gemini_timeout_s: int = 20
+    gemini_max_retries: int = 1
 
     # Uploads
     max_upload_mb: int = 8

@@ -60,11 +60,14 @@ def recommend_prompt(
         f"{weather.temp_c:.0f}C, {weather.condition}" if weather else "unknown"
     )
     lang = "Arabic" if language == "ar" else "English"
+    directives = prefs.directives.strip()[:200]
+    directives_line = f"User directives: {directives}\n" if directives else ""
     return (
         f"Occasion: {occasion.value}\n"
         f"Weather: {weather_txt}\n"
         f"Preferred styles: {', '.join(prefs.styles) or 'none'}\n"
         f"Mood today: {prefs.mood.strip()[:30] or 'not specified'}\n"
+        f"{directives_line}"
         f"Number of outfits: {count + 2}\n"
         f"Explanation language: {lang}\n\n"
         f"Wardrobe (JSON):\n{json.dumps(items, ensure_ascii=False)}"

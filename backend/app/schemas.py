@@ -80,6 +80,23 @@ class Sleeves(str, Enum):
 # --------------------------------------------------------------------------
 # /analyze-garment
 # --------------------------------------------------------------------------
+def _match_enum(enum_cls, value, fallback):
+    if isinstance(value, enum_cls):
+        return value.value
+    if not isinstance(value, str):
+        return fallback.value
+    cleaned = value.strip().lower()
+    if not cleaned:
+        return fallback.value
+    for member in enum_cls:
+        if member.value.lower() == cleaned or member.name.lower() == cleaned:
+            return member.value
+    for member in enum_cls:
+        if cleaned in member.value.lower() or member.value.lower() in cleaned:
+            return member.value
+    return fallback.value
+
+
 class GarmentAnalysis(BaseModel):
     """What Gemini fills in from the photo (also used as its response schema)."""
 
@@ -98,6 +115,43 @@ class GarmentAnalysis(BaseModel):
     occasions: list[Occasion]
     fit: Fit
     sleeves: Sleeves
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_gemini_fields(cls, data):
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for key in (
+            "item_type",
+            "name",
+            "name_ar",
+            "color_name",
+            "color_name_ar",
+            "material",
+            "material_ar",
+        ):
+            if out.get(key) is None:
+                out[key] = ""
+        out["category"] = _match_enum(Category, out.get("category"), Category.tops)
+        out["pattern"] = _match_enum(Pattern, out.get("pattern"), Pattern.other)
+        out["season"] = _match_enum(Season, out.get("season"), Season.all_season)
+        out["style"] = _match_enum(Style, out.get("style"), Style.minimal_classic)
+        out["fit"] = _match_enum(Fit, out.get("fit"), Fit.regular)
+        out["sleeves"] = _match_enum(
+            Sleeves, out.get("sleeves"), Sleeves.not_applicable
+        )
+        raw_occ = out.get("occasions")
+        if isinstance(raw_occ, list):
+            parsed = []
+            for entry in raw_occ:
+                matched = _match_enum(Occasion, entry, Occasion.casual)
+                if matched not in parsed:
+                    parsed.append(matched)
+            out["occasions"] = parsed or [Occasion.casual.value]
+        else:
+            out["occasions"] = [Occasion.casual.value]
+        return out
 
 
 class ColorSwatch(BaseModel):
@@ -177,10 +231,11 @@ class Preferences(BaseModel):
     # How the user wants to feel today (Confident, Cozy, Playful, ...). Only
     # guides Gemini's choice; it never changes the validation or the scores.
     mood: str = Field(default="", max_length=30)
+    directives: str = Field(default="", max_length=300)
 
 
 class RecommendRequest(BaseModel):
-    wardrobe: list[WardrobeItem] = Field(min_length=2, max_length=150)
+    wardrobe: list[WardrobeItem] = Field(min_length=1, max_length=150)
     occasion: Occasion
     weather: Optional[Weather] = None
     preferences: Preferences = Field(default_factory=Preferences)

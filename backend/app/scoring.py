@@ -160,6 +160,35 @@ def weather_fit(items: list[WardrobeItem], weather: Weather | None) -> float:
 
 
 # ------------------------------------------------------------------- style
+_STYLE_GROUPS: dict[str, str] = {
+    "casual": "casual",
+    "relaxed casual": "casual",
+    "minimal": "casual",
+    "classic": "classic",
+    "minimal classic": "classic",
+    "parisian chic": "classic",
+    "old money / quiet luxury": "classic",
+    "elegant": "classic",
+    "warm tailoring": "classic",
+    "smart casual": "smart_casual",
+    "modern editorial": "smart_casual",
+    "formal": "formal",
+    "sporty": "sporty",
+    "streetwear": "streetwear",
+    "avant-garde": "streetwear",
+}
+
+
+def _style_group(value: str) -> str:
+    key = value.strip().lower()
+    if key in _STYLE_GROUPS:
+        return _STYLE_GROUPS[key]
+    for k, grp in _STYLE_GROUPS.items():
+        if k in key or key in k:
+            return grp
+    return key
+
+
 def style_fit(items: list[WardrobeItem], prefs: Preferences) -> float:
     styles = [i.style.strip().lower() for i in items if i.style.strip()]
     if not styles:
@@ -167,8 +196,16 @@ def style_fit(items: list[WardrobeItem], prefs: Preferences) -> float:
     coherence = Counter(styles).most_common(1)[0][1] / len(styles)
     if not prefs.styles:
         return coherence
-    wanted = {s.strip().lower() for s in prefs.styles}
-    matches = sum(s in wanted for s in styles) / len(styles)
+    wanted_raw = {s.strip().lower() for s in prefs.styles if s.strip()}
+    wanted_groups = {_style_group(s) for s in wanted_raw}
+    matches = (
+        sum(
+            1
+            for s in styles
+            if s in wanted_raw or _style_group(s) in wanted_groups
+        )
+        / len(styles)
+    )
     return 0.7 * coherence + 0.3 * matches
 
 

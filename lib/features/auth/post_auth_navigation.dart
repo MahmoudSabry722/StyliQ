@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/widgets/styliq_widgets.dart';
 import '../notifications/cubit/notifications_cubit.dart';
 import '../profile/cubit/profile_cubit.dart';
+import '../stylist/cubit/stylist_cubit.dart';
 import '../wardrobe/cubit/wardrobe_cubit.dart';
 
 /// Reloads every account-scoped cubit so the next screen shows the account that
@@ -14,7 +15,9 @@ Future<void> reloadAccountScopedData(BuildContext context) async {
   final profileCubit = maybeReadCubit<ProfileCubit>(context);
   final wardrobeCubit = maybeReadCubit<WardrobeCubit>(context);
   final notificationsCubit = maybeReadCubit<NotificationsCubit>(context);
+  final stylistCubit = maybeReadCubit<StylistCubit>(context);
 
+  stylistCubit?.reset();
   await profileCubit?.load(force: true);
   await wardrobeCubit?.load(force: true);
   await notificationsCubit?.load(force: true);
