@@ -63,6 +63,11 @@ class LocalAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> resendEmailVerification() async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+
+  @override
   Future<void> continueAsGuest() async {
     final profile = await _profileRepo.getProfile();
     await _profileRepo.updateProfile(

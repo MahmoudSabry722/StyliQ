@@ -22,9 +22,18 @@ class Settings(BaseSettings):
     # Caching of garment analyses (keyed by image hash)
     analysis_cache_size: int = 256
 
-    # Optional shared secret. If set, clients must send it as `X-API-Key`.
-    # (Better next step: verify Firebase ID tokens instead.)
+    # Optional shared secret. If set, clients may send it as `X-API-Key`.
     app_token: str = ""
+
+    # Optional Firebase project ID (e.g. "styliq-64e58"). When set, clients
+    # send `Authorization: Bearer <firebase_id_token>` for per-user verification.
+    firebase_project_id: str = ""
+    require_firebase_auth: bool = False
+
+    # Sliding-window rate limiting per authenticated Firebase user or client IP.
+    # Set rate_limit_requests <= 0 to disable.
+    rate_limit_requests: int = 30
+    rate_limit_window_s: int = 60
 
     # Comma separated origins, only needed if you run Flutter Web.
     cors_origins: str = ""

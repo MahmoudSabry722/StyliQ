@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/data/mock_profile.dart';
 import '../../../core/locale/app_strings.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/theme/styliq_colors.dart';
 import '../../../core/widgets/styliq_widgets.dart';
 import '../../profile/cubit/profile_cubit.dart';
+import '../auth_error_text.dart';
 import '../cubit/auth_cubit.dart';
+import '../post_auth_navigation.dart';
+import '../widgets/auth_error_banner.dart';
 
 /// Email Verification (Figma: Email Verification Screen, node 30-610).
 class EmailVerificationScreen extends StatefulWidget {
@@ -24,6 +26,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   final _focus  = List.generate(6, (_) => FocusNode());
   int _resendSeconds = 48;
   bool _canResend = false;
+  bool _resendPending = false;
   Timer? _timer;
 
   String get _code => _digits.map((d) => d.text).join();
@@ -32,6 +35,11 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   void initState() {
     super.initState();
     _startCountdown();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        maybeReadCubit<AuthCubit>(context)?.clearError();
+      }
+    });
   }
 
   void _startCountdown() {
@@ -52,21 +60,13 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
     });
   }
 
-  void _resend(AppL10n l10n) {
+  void _resend() {
     if (!_canResend) return;
-    setState(() {
-      _resendSeconds = 48;
-      _canResend = false;
-    });
-    _startCountdown();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l10n.tr(
-          'Verification code re-sent (mock).',
-          'تمت إعادة إرسال رمز التحقق (تجريبي).',
-        )),
-      ),
-    );
+    final cubit = context.read<AuthCubit>();
+    if (cubit.state.status == AuthStatus.submitting) return;
+    cubit.clearError();
+    _resendPending = true;
+    cubit.resendEmailVerification();
   }
 
   @override
@@ -126,11 +126,12 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                   children: [
                     Flexible(
                       child: Text(
-                        maybeWatchCubit<ProfileCubit>(context)
-                                ?.state
-                                .profile
-                                .email ??
-                            MockProfile.email,
+                        (maybeWatchCubit<ProfileCubit>(context)
+                                    ?.state
+                                    .profile
+                                    .email ??
+                                '')
+                            .trim(),
                         style: AppTextStyles.bodyStrong
                             .copyWith(color: c.textPrimary),
                         overflow: TextOverflow.ellipsis,
@@ -249,9 +250,9 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
             const SizedBox(height: 6),
             Center(
               child: GestureDetector(
-                onTap: _canResend ? () => _resend(l10n) : null,
+                onTap: _canResend ? _resend : null,
                 child: Text(
-                  l10n.tr('Resend Code', 'إعادة إرسال الرمز'),
+                  l10n.tr('Resend Verification Email', 'إعادة إرسال رسالة التحقق'),
                   style: l10n.style(AppTextStyles.link.copyWith(
                     color: _canResend ? c.accentStrong : c.textSecondary,
                     decoration: TextDecoration.none,
@@ -261,21 +262,54 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
             ),
             const SizedBox(height: 22),
             BlocConsumer<AuthCubit, AuthState>(
+              listenWhen: (previous, current) =>
+                  previous.status != current.status ||
+                  previous.error != current.error,
               listener: (context, state) {
                 if (state.status == AuthStatus.authenticated) {
-                  Navigator.of(context)
-                      .pushNamedAndRemoveUntil('/home', (r) => false);
+                  _resendPending = false;
+                  continueAfterAuth(context);
+                  return;
+                }
+                if (_resendPending &&
+                    state.status == AuthStatus.idle &&
+                    !state.hasError) {
+                  _resendPending = false;
+                  setState(() {
+                    _resendSeconds = 48;
+                    _canResend = false;
+                  });
+                  _startCountdown();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(l10n.tr(
+                        'Verification email sent. Please check your inbox.',
+                        'تم إرسال رسالة التحقق. يرجى تفقد بريدك الإلكتروني.',
+                      )),
+                    ),
+                  );
+                } else if (state.status == AuthStatus.failure) {
+                  _resendPending = false;
                 }
               },
-              builder: (context, state) => PillButton(
-                label: state.status == AuthStatus.submitting
-                    ? l10n.tr('Verifying…', 'جارٍ التحقق…')
-                    : l10n.tr('Verify & Continue', 'تحقّق وتابع'),
-                showArrow: true,
-                onPressed: state.status != AuthStatus.submitting
-                    ? () => context.read<AuthCubit>().verifyEmailCode(_code)
-                    : null,
-              ),
+              builder: (context, state) {
+                final error = state.error;
+                return Column(
+                  children: [
+                    if (error != null)
+                      AuthErrorBanner(message: authErrorText(l10n, error)),
+                    PillButton(
+                      label: state.status == AuthStatus.submitting
+                          ? l10n.tr('Verifying…', 'جارٍ التحقق…')
+                          : l10n.tr('Verify & Continue', 'تحقّق وتابع'),
+                      showArrow: true,
+                      onPressed: state.status != AuthStatus.submitting
+                          ? () => context.read<AuthCubit>().verifyEmailCode(_code)
+                          : null,
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 22),
             Wrap(

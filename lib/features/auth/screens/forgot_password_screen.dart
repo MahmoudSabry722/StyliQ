@@ -4,7 +4,10 @@ import '../../../core/locale/app_strings.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/theme/styliq_colors.dart';
 import '../../../core/widgets/styliq_widgets.dart';
+import '../auth_error_text.dart';
 import '../cubit/auth_cubit.dart';
+import '../domain/auth_error.dart';
+import '../widgets/auth_error_banner.dart';
 
 /// Forgot / Reset Password (Figma: Forgot Password Screen, node 30-520).
 class ForgotPasswordScreen extends StatefulWidget {
@@ -16,11 +19,34 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _email = TextEditingController();
+  bool _resetPending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        maybeReadCubit<AuthCubit>(context)?.clearError();
+      }
+    });
+  }
 
   @override
   void dispose() {
     _email.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final cubit = context.read<AuthCubit>();
+    cubit.clearError();
+    final email = _email.text.trim();
+    if (email.isEmpty) {
+      cubit.reportLocalError(AuthErrorCode.emptyEmail);
+      return;
+    }
+    _resetPending = true;
+    cubit.sendPasswordReset(email);
   }
 
   @override
@@ -145,26 +171,45 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ),
             ),
             const SizedBox(height: 22),
-            BlocBuilder<AuthCubit, AuthState>(
-              builder: (context, state) => PillButton(
-                label: state.status == AuthStatus.submitting
-                    ? l10n.tr('Sending…', 'جارٍ الإرسال…')
-                    : l10n.tr('Send Reset Link', 'إرسال رابط الاستعادة'),
-                showArrow: true,
-                onPressed: state.status != AuthStatus.submitting
-                    ? () {
-                        context.read<AuthCubit>().sendPasswordReset(_email.text);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(l10n.tr(
-                              'Reset link sent (mock). Check your inbox.',
-                              'تم إرسال رابط الاستعادة (تجريبي). تفقد بريدك.',
-                            )),
-                          ),
-                        );
-                      }
-                    : null,
-              ),
+            BlocConsumer<AuthCubit, AuthState>(
+              listenWhen: (previous, current) =>
+                  previous.status != current.status ||
+                  previous.error != current.error,
+              listener: (context, state) {
+                if (_resetPending &&
+                    state.status == AuthStatus.idle &&
+                    !state.hasError) {
+                  _resetPending = false;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(l10n.tr(
+                        'Password reset link sent. Check your inbox.',
+                        'تم إرسال رابط إعادة تعيين كلمة المرور. تفقد بريدك الإلكتروني.',
+                      )),
+                    ),
+                  );
+                } else if (state.status == AuthStatus.failure) {
+                  _resetPending = false;
+                }
+              },
+              builder: (context, state) {
+                final error = state.error;
+                return Column(
+                  children: [
+                    if (error != null)
+                      AuthErrorBanner(message: authErrorText(l10n, error)),
+                    PillButton(
+                      label: state.status == AuthStatus.submitting
+                          ? l10n.tr('Sending…', 'جارٍ الإرسال…')
+                          : l10n.tr('Send Reset Link', 'إرسال رابط الاستعادة'),
+                      showArrow: true,
+                      onPressed: state.status != AuthStatus.submitting
+                          ? _submit
+                          : null,
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 22),
             Container(

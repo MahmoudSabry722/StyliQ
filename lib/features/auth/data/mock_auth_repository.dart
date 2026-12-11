@@ -20,6 +20,10 @@ class MockAuthRepository implements AuthRepository {
       Future.delayed(const Duration(milliseconds: 800));
 
   @override
+  Future<void> resendEmailVerification() =>
+      Future.delayed(const Duration(milliseconds: 400));
+
+  @override
   Future<void> continueAsGuest() => Future.delayed(const Duration(milliseconds: 400));
 
   @override

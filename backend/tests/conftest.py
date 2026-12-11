@@ -98,7 +98,9 @@ def make_photo(bg=(200, 200, 200), fg=(40, 40, 200), size=400) -> bytes:
 
 @pytest.fixture
 def client_factory():
-    def _make(llm=None, **settings_kwargs):
+    def _make(llm=None, token_verifier=None, **settings_kwargs):
         settings = Settings(gemini_api_key="", **settings_kwargs)
-        return TestClient(create_app(llm=llm, settings=settings))
+        return TestClient(
+            create_app(llm=llm, settings=settings, token_verifier=token_verifier)
+        )
     return _make
