@@ -47,6 +47,11 @@ class AuthCubit extends Cubit<AuthState> {
         AuthStatus.authenticated,
       );
 
+  Future<void> resendEmailVerification() => _run(
+        _repo.resendEmailVerification,
+        AuthStatus.idle,
+      );
+
   Future<void> continueAsGuest() => _run(_repo.continueAsGuest, AuthStatus.guest);
 
   Future<void> signOut() => _run(_repo.signOut, AuthStatus.idle);

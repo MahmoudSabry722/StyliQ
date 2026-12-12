@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import '../../../core/network/ai_exception.dart';
 import '../../../core/network/api_config.dart';
@@ -12,9 +14,35 @@ import '../models/outfit_suggestion.dart';
 /// Every failure is thrown as an [AiException] so screens can show a friendly
 /// message and offer a fallback (retry / manual entry / open wardrobe).
 class AiService {
-  AiService({Dio? dio}) : _dio = dio ?? _defaultDio();
+  AiService({
+    Dio? dio,
+    Future<String?> Function()? tokenProvider,
+  })  : _dio = dio ?? _defaultDio(),
+        _tokenProvider = tokenProvider ?? _defaultTokenProvider;
 
   final Dio _dio;
+  final Future<String?> Function() _tokenProvider;
+
+  static Future<String?> _defaultTokenProvider() async {
+    try {
+      if (Firebase.apps.isEmpty) return null;
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return null;
+      return await user.getIdToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Options?> _authOptions() async {
+    try {
+      final token = await _tokenProvider();
+      if (token != null && token.isNotEmpty) {
+        return Options(headers: {'Authorization': 'Bearer $token'});
+      }
+    } catch (_) {}
+    return null;
+  }
 
   static Dio _defaultDio() => Dio(
     BaseOptions(
@@ -46,6 +74,7 @@ class AiService {
       final res = await _dio.post<dynamic>(
         '/analyze-garment',
         data: form,
+        options: await _authOptions(),
       );
       final data = res.data;
       if (data is! Map) {
@@ -69,6 +98,7 @@ class AiService {
       final res = await _dio.post<dynamic>(
         '/recommend',
         data: request,
+        options: await _authOptions(),
       );
       final data = res.data;
       if (data is! Map) {
@@ -130,6 +160,7 @@ AiException mapDioException(DioException e) {
             return AiException(AiErrorKind.wardrobeIncomplete, detail);
           }
           return AiException(AiErrorKind.unknown, 'validation: $detail');
+        case 429:
         case 502:
           return AiException(AiErrorKind.aiUnavailable, detail);
         case 503:

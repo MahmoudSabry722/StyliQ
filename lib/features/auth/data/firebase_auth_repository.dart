@@ -98,6 +98,19 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> resendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const AuthFailure(AuthErrorCode.userNotFound);
+    }
+    try {
+      await user.sendEmailVerification();
+    } on fb.FirebaseAuthException catch (e) {
+      throw _mapException(e);
+    }
+  }
+
+  @override
   Future<void> continueAsGuest() async {
     // Guest mode is local-only: it must work with no Firebase app at all.
     try {

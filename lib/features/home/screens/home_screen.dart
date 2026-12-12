@@ -9,6 +9,7 @@ import '../../../core/widgets/styliq_widgets.dart';
 import '../../notifications/screens/notifications_screen.dart';
 import '../../ai/data/occasions.dart';
 import '../../ai/data/recommend_payload.dart';
+import '../../ai/data/weather_advice.dart';
 import '../../profile/cubit/profile_cubit.dart';
 import '../../profile/models/style_profile.dart';
 import '../../profile/screens/profile_screen.dart';
@@ -25,16 +26,15 @@ import '../../wardrobe/screens/clothing_details_screen.dart';
 import '../../wardrobe/screens/empty_favorites_screen.dart';
 import '../../wardrobe/screens/my_wardrobe_screen.dart';
 import '../../weather/cubit/weather_cubit.dart';
+import '../../weather/data/weather_snapshot.dart';
 import '../../weather/weather_text.dart';
-import '../data/mock_home_data.dart';
 
-/// Home Screen — Figma node 30-1023 (390 x 2063 scroll content).
-/// Today's pick, weather and greeting are live (AI stylist + Open-Meteo).
-/// The "Scheduled Ensembles" and pro-tip sections still use [MockHomeRepository].
+/// Home Screen — Figma node 30-1023.
+/// All sections (greeting, live weather, Today's Pick, studio counts, curated
+/// looks, scheduled ensembles, and stylist pro tip) are driven by SQLite,
+/// Open-Meteo, and the AI stylist.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.repository = const MockHomeRepository()});
-
-  final MockHomeRepository repository;
+  const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -101,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
         palette: colors.take(3).toList(),
         pieces: [
           for (final i in items.take(4))
-            OutfitPiece(
+            _OutfitPiece(
               i.displayName(isArabic: ar),
               i.displayColor(isArabic: ar),
             ),
@@ -121,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
         palette: dbPick.palette.take(3).toList(),
         pieces: [
           for (final i in items.take(4))
-            OutfitPiece(
+            _OutfitPiece(
               i.displayName(isArabic: ar),
               i.displayColor(isArabic: ar),
             ),
@@ -132,11 +132,77 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
+  List<_ScheduledEnsembleData> _buildScheduled(
+    AppL10n l10n,
+    bool ar,
+    List<Outfit> outfits,
+  ) {
+    final scheduled = outfits
+        .where((o) => o.scheduledDate != null && o.scheduledDate!.trim().isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.scheduledDate!.compareTo(b.scheduledDate!));
+
+    const weekdaysEn = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    const weekdaysAr = ['إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت', 'أحد'];
+
+    return [
+      for (final o in scheduled.take(3))
+        () {
+          final dt = DateTime.tryParse(o.scheduledDate!.trim());
+          final weekday = dt == null
+              ? l10n.tr('PLAN', 'مجدول')
+              : (ar ? weekdaysAr[dt.weekday - 1] : weekdaysEn[dt.weekday - 1]);
+          final day = dt == null ? '•' : '${dt.day}';
+          final detail = o.displaySubtitle(isArabic: ar).isNotEmpty
+              ? o.displaySubtitle(isArabic: ar)
+              : l10n.tr('${o.items.length} Pieces', '${o.items.length} قطع');
+          return _ScheduledEnsembleData(
+            weekday: weekday,
+            day: day,
+            title: o.displayTitle(isArabic: ar),
+            detail: detail,
+            outfit: o,
+          );
+        }(),
+    ];
+  }
+
+  String _buildProTipBody(
+    AppL10n l10n,
+    bool ar,
+    List<ClothingItem> wardrobeItems,
+    WeatherSnapshot? weather,
+    StyleProfile? styleProfile,
+    String occasionKey,
+  ) {
+    if (wardrobeItems.isEmpty) {
+      return l10n.tr(
+        'Scan 2–3 key pieces with AI Analysis to unlock personalized color, fabric, and weather-matched outfits.',
+        'امسح ٢–٣ قطع أساسية بالتحليل الذكي للحصول على تنسيقات مخصصة للألوان والأقمشة والطقس.',
+      );
+    }
+    final occLabel = Occasions.label(occasionKey, isArabic: ar);
+    if (weather != null) {
+      final weatherHint = WeatherAdvice.hint(
+        weather.temperatureC,
+        weather.weatherCode,
+        isArabic: ar,
+      );
+      return ar
+          ? '$weatherHint مُعاير لمناسبة $occLabel.'
+          : '$weatherHint Tailored for $occLabel.';
+    }
+    final mood = styleProfile?.mood ?? 'Confident';
+    return l10n.tr(
+      'You have ${wardrobeItems.length} pieces ready for $occLabel ($mood mood). Open AI Stylist to build today\'s look.',
+      'لديك ${wardrobeItems.length} قطعة جاهزة لمناسبة $occLabel. افتح المنسّق الذكي لابتكار إطلالة اليوم.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppL10n.of(context);
     final ar = l10n.isArabic;
-    final data = widget.repository;
     final c = StyliQColors.of(context);
     final profileState = maybeWatchCubit<ProfileCubit>(context)?.state;
     final wardrobeState = maybeWatchCubit<WardrobeCubit>(context)?.state;
@@ -145,46 +211,74 @@ class _HomeScreenState extends State<HomeScreen> {
     final greetingText = ar
         ? 'صباح الخير، $firstName'
         : 'Good Morning, $firstName';
-    final totalGarments = wardrobeState?.stats.totalItems;
-    final studioTiles = data.studioTiles(isArabic: ar);
-    final resolvedTiles = totalGarments == null
-        ? studioTiles
-        : [
-            StudioTile(
-              studioTiles[0].title,
-              ar
-                  ? '$totalGarments قطعة مفهرسة'
-                  : '$totalGarments garments indexed',
-            ),
-            ...studioTiles.skip(1),
-          ];
-    final todaysPick = wardrobeState?.todaysPick;
-    final dbCurated =
-        wardrobeState?.outfits
-            .where((o) => !o.isTodaysPick)
-            .toList(growable: false) ??
-        const <Outfit>[];
-    final curatedLooks = dbCurated.isNotEmpty
-        ? dbCurated
-              .map(
-                (o) => CuratedLook(
-                  o.coverImagePath,
-                  o.matchPct,
-                  o.styleTag,
-                  o.displayTitle(isArabic: ar),
-                  o.displaySubtitle(isArabic: ar),
-                ),
-              )
-              .toList(growable: false)
-        : data.curated(isArabic: ar);
-
+    final wardrobeItems = wardrobeState?.items ?? const <ClothingItem>[];
+    final totalGarments = wardrobeState?.stats.totalItems ?? wardrobeItems.length;
+    final allOutfits = wardrobeState?.outfits ?? const <Outfit>[];
+    final scheduledItems = _buildScheduled(l10n, ar, allOutfits);
     final st =
         maybeWatchCubit<StylistCubit>(context)?.state ?? const StylistState();
     final styleProfile = profileState?.styleProfile;
     final occasionKey = Occasions.normalize(
       styleProfile?.selectedOccasion ?? Occasions.fallback,
     );
-    final wardrobeItems = wardrobeState?.items ?? const <ClothingItem>[];
+    final occasionLabel = Occasions.label(occasionKey, isArabic: ar);
+
+    final resolvedTiles = [
+      _StudioTileData(
+        l10n.tr('My Wardrobe', 'خزانتي'),
+        l10n.tr('$totalGarments garments indexed', '$totalGarments قطعة مفهرسة'),
+      ),
+      _StudioTileData(
+        l10n.tr('AI Stylist', 'المنسّق الذكي'),
+        occasionLabel,
+      ),
+      _StudioTileData(
+        l10n.tr('Add Piece', 'إضافة قطعة'),
+        l10n.tr('AI tag & fabric scan', 'تحليل القماش والوسم الذكي'),
+      ),
+      _StudioTileData(
+        l10n.tr('Planner', 'المخطط'),
+        scheduledItems.isEmpty
+            ? l10n.tr('No scheduled looks', 'لا توجد إطلالات مجدولة')
+            : l10n.tr(
+                '${scheduledItems.length} scheduled',
+                '${scheduledItems.length} إطلالة مجدولة',
+              ),
+      ),
+    ];
+
+    final todaysPick = wardrobeState?.todaysPick;
+    final dbCurated = allOutfits
+        .where((o) => !o.isTodaysPick)
+        .toList(growable: false);
+    final curatedLooks = <_CuratedLookData>[
+      if (dbCurated.isNotEmpty)
+        for (final o in dbCurated)
+          _CuratedLookData(
+            image: o.coverImagePath,
+            matchPct: o.matchPct,
+            tag: o.styleTag,
+            title: o.displayTitle(isArabic: ar),
+            detail: o.displaySubtitle(isArabic: ar),
+            outfit: o,
+          )
+      else if (st.status == StylistStatus.ready && st.outfits.length > 1)
+        for (final ai in st.outfits.skip(1))
+          _CuratedLookData(
+            image: ai.items.first.imagePath,
+            matchPct: ai.suggestion.score.total,
+            tag: ai.items.first.style.isEmpty
+                ? 'Minimal Classic'
+                : ai.items.first.style,
+            title: ai.items
+                .take(2)
+                .map((i) => i.displayName(isArabic: ar))
+                .join(' + '),
+            detail: ai.suggestion.explanation,
+            aiOutfit: ai,
+          ),
+    ];
+
     final weatherCubit = maybeWatchCubit<WeatherCubit>(context);
     final weatherState = weatherCubit?.state ?? const WeatherState();
     final city = profileState?.profile.city.trim() ?? '';
@@ -201,6 +295,14 @@ class _HomeScreenState extends State<HomeScreen> {
       weatherSettled: weatherSettled,
     );
     final hero = _buildHero(ar, st, todaysPick, occasionKey);
+    final proTipBody = _buildProTipBody(
+      l10n,
+      ar,
+      wardrobeItems,
+      weatherState.snapshot,
+      styleProfile,
+      occasionKey,
+    );
     return Scaffold(
       backgroundColor: c.background,
       bottomNavigationBar: const StyliQBottomNav(active: StyliQTab.home),
@@ -304,22 +406,54 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            _CuratedRow(looks: curatedLooks),
+            if (curatedLooks.isEmpty)
+              _EmptySectionCard(
+                icon: Icons.auto_awesome,
+                title: l10n.tr('No curated looks yet', 'لا توجد مختارات بعد'),
+                subtitle: l10n.tr(
+                  'Tap to generate personalized outfits from your wardrobe.',
+                  'اضغط لإنشاء إطلالات مخصصة من خزانتك.',
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ChooseOccasionScreen()),
+                ),
+              )
+            else
+              _CuratedRow(looks: curatedLooks, occasionKey: occasionKey),
             const SizedBox(height: 22),
             _SectionHeader(
               title: l10n.tr('Scheduled Ensembles', 'إطلالات مجدولة'),
-              action: l10n.tr('Next 3 Days', 'الأيام ٣ القادمة'),
+              action: l10n.tr('Upcoming', 'القادمة'),
               actionIsCaps: false,
+              onActionTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const EmptyFavoritesScreen()),
+              ),
             ),
             const SizedBox(height: 12),
-            for (final e in data.ensembles(isArabic: ar)) ...[
-              _EnsembleCard(ensemble: e),
-              const SizedBox(height: 10),
-            ],
+            if (scheduledItems.isEmpty)
+              _EmptySectionCard(
+                icon: Icons.calendar_month_outlined,
+                title: l10n.tr(
+                  'No scheduled outfits yet',
+                  'لا توجد إطلالات مجدولة بعد',
+                ),
+                subtitle: l10n.tr(
+                  'Save looks from AI Stylist or plan outfits from your wardrobe.',
+                  'احفظ إطلالات من المنسّق الذكي أو خطط لها من خزانتك.',
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MyWardrobeScreen()),
+                ),
+              )
+            else
+              for (final e in scheduledItems) ...[
+                _EnsembleCard(ensemble: e),
+                const SizedBox(height: 10),
+              ],
             const SizedBox(height: 6),
             _ProTipCard(
-              title: data.proTipTitle(isArabic: ar),
-              body: data.proTipBody(isArabic: ar),
+              title: l10n.tr("Stylist's Pro Tip", 'نصيحة المنسّق الذهبية'),
+              body: proTipBody,
             ),
             const SizedBox(height: 24),
           ],
@@ -424,7 +558,7 @@ class _HeroView {
   final String occasion;
   final String title;
   final List<String> palette;
-  final List<OutfitPiece> pieces;
+  final List<_OutfitPiece> pieces;
 
   /// Set when the pick was generated by the AI stylist.
   final StylistOutfit? aiOutfit;
@@ -914,7 +1048,7 @@ class _PaletteDot extends StatelessWidget {
 
 class _PieceChip extends StatelessWidget {
   const _PieceChip({required this.piece});
-  final OutfitPiece piece;
+  final _OutfitPiece piece;
 
   @override
   Widget build(BuildContext context) {
@@ -1020,7 +1154,7 @@ class _SectionHeader extends StatelessWidget {
 
 class _StudioGrid extends StatelessWidget {
   const _StudioGrid({required this.tiles});
-  final List<StudioTile> tiles;
+  final List<_StudioTileData> tiles;
 
   static const _icons = [
     Icons.checkroom_outlined,
@@ -1103,8 +1237,9 @@ class _StudioGrid extends StatelessWidget {
 }
 
 class _CuratedRow extends StatelessWidget {
-  const _CuratedRow({required this.looks});
-  final List<CuratedLook> looks;
+  const _CuratedRow({required this.looks, required this.occasionKey});
+  final List<_CuratedLookData> looks;
+  final String occasionKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1119,9 +1254,22 @@ class _CuratedRow extends StatelessWidget {
         itemBuilder: (context, i) {
           final look = looks[i];
           return GestureDetector(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ChooseOccasionScreen()),
-            ),
+            onTap: () {
+              if (look.aiOutfit != null) {
+                showOutfitDetails(context, look.aiOutfit!, occasionKey);
+                return;
+              }
+              final itemId = look.outfit?.items.isNotEmpty == true
+                  ? look.outfit!.items.first.clothingItemId
+                  : null;
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => itemId != null
+                      ? ClothingDetailsScreen(itemId: itemId)
+                      : const EmptyFavoritesScreen(),
+                ),
+              );
+            },
             child: Container(
               width: 170,
               decoration: BoxDecoration(
@@ -1234,16 +1382,25 @@ class _CuratedRow extends StatelessWidget {
 
 class _EnsembleCard extends StatelessWidget {
   const _EnsembleCard({required this.ensemble});
-  final ScheduledEnsemble ensemble;
+  final _ScheduledEnsembleData ensemble;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppL10n.of(context);
     final c = StyliQColors.of(context);
     return GestureDetector(
-      onTap: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const ClothingDetailsScreen())),
+      onTap: () {
+        final itemId = ensemble.outfit.items.isNotEmpty
+            ? ensemble.outfit.items.first.clothingItemId
+            : null;
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => itemId != null
+                ? ClothingDetailsScreen(itemId: itemId)
+                : const EmptyFavoritesScreen(),
+          ),
+        );
+      },
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -1325,6 +1482,129 @@ class _EnsembleCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _EmptySectionCard extends StatelessWidget {
+  const _EmptySectionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppL10n.of(context);
+    final c = StyliQColors.of(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 19, color: c.accentStrong),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: l10n.style(
+                      AppTextStyles.bodyStrong.copyWith(
+                        fontSize: 13.5,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: l10n.style(
+                      AppTextStyles.body.copyWith(
+                        fontSize: 11,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.arrow_forward_ios, size: 13, color: c.iconSecondary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OutfitPiece {
+  const _OutfitPiece(this.name, this.detail);
+  final String name;
+  final String detail;
+}
+
+class _StudioTileData {
+  const _StudioTileData(this.title, this.subtitle);
+  final String title;
+  final String subtitle;
+}
+
+class _CuratedLookData {
+  const _CuratedLookData({
+    required this.image,
+    required this.matchPct,
+    required this.tag,
+    required this.title,
+    required this.detail,
+    this.outfit,
+    this.aiOutfit,
+  });
+  final String image;
+  final int matchPct;
+  final String tag;
+  final String title;
+  final String detail;
+  final Outfit? outfit;
+  final StylistOutfit? aiOutfit;
+}
+
+class _ScheduledEnsembleData {
+  const _ScheduledEnsembleData({
+    required this.weekday,
+    required this.day,
+    required this.title,
+    required this.detail,
+    required this.outfit,
+  });
+  final String weekday;
+  final String day;
+  final String title;
+  final String detail;
+  final Outfit outfit;
 }
 
 class _ProTipCard extends StatelessWidget {

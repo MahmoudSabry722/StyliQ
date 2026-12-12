@@ -70,6 +70,47 @@ def test_api_key_is_enforced_when_configured(client_factory):
     assert c.post("/analyze-garment", files=files, headers={"X-API-Key": "s3cret"}).status_code == 200
 
 
+def test_firebase_bearer_token_auth_and_rate_limit(client_factory):
+    def fake_verifier(token: str):
+        if token == "good-user-1":
+            return {"sub": "uid-1"}
+        if token == "good-user-2":
+            return {"sub": "uid-2"}
+        raise ValueError("bad token")
+
+    c = client_factory(
+        FakeLLM(),
+        token_verifier=fake_verifier,
+        require_firebase_auth=True,
+        rate_limit_requests=2,
+        rate_limit_window_s=60,
+    )
+    files = {"file": ("a.jpg", make_photo(), "image/jpeg")}
+
+    # Missing or invalid token -> 401
+    assert c.post("/analyze-garment", files=files).status_code == 401
+    assert c.post("/analyze-garment", files=files, headers={"Authorization": "Bearer bad"}).status_code == 401
+
+    # Valid user 1 gets 2 requests then 429 on 3rd
+    h1 = {"Authorization": "Bearer good-user-1"}
+    assert c.post("/analyze-garment", files=files, headers=h1).status_code == 200
+    assert c.post("/analyze-garment", files=files, headers=h1).status_code == 200
+    r_limited = c.post("/analyze-garment", files=files, headers=h1)
+    assert r_limited.status_code == 429
+    assert int(r_limited.headers["Retry-After"]) >= 1
+
+    # Separate Firebase user has an independent quota
+    h2 = {"Authorization": "Bearer good-user-2"}
+    assert c.post("/analyze-garment", files=files, headers=h2).status_code == 200
+
+
+def test_single_dress_wardrobe_is_accepted(client_factory, wardrobe):
+    dress = next(w for w in wardrobe if w.category == Category.dresses)
+    r = client_factory(None).post("/recommend", json=_req([dress], count=1))
+    assert r.status_code == 200
+    assert r.json()["outfits"]
+
+
 # ------------------------------------------------------------- recommend
 def _req(wardrobe, **over):
     body = {"wardrobe": _wardrobe_json(wardrobe), "occasion": "Work & Executive", "count": 3}

@@ -295,6 +295,7 @@ void main() {
           AiErrorKind.invalidImage);
       expect(kind(_badResponse(401)), AiErrorKind.unauthorized);
       expect(kind(_badResponse(413)), AiErrorKind.tooLarge);
+      expect(kind(_badResponse(429)), AiErrorKind.aiUnavailable);
       expect(kind(_badResponse(422, {'detail': 'not_a_garment'})),
           AiErrorKind.notAGarment);
       expect(kind(_badResponse(422, {'detail': 'wardrobe_incomplete: x'})),
@@ -492,6 +493,49 @@ void main() {
               .having((e) => e.kind, 'kind', AiErrorKind.invalidImage),
         ),
       );
+    });
+
+    test('attaches Firebase bearer token from tokenProvider to AI requests',
+        () async {
+      final dio = Dio();
+      RequestOptions? captured;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            captured = options;
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'outfits': [
+                    {
+                      'item_ids': [1, 2],
+                      'score': {
+                        'total': 90,
+                        'color': 90,
+                        'occasion': 90,
+                        'weather': 90,
+                        'style': 90,
+                      },
+                      'explanation': 'ok',
+                      'source': 'rules',
+                    },
+                  ],
+                  'meta': {'gemini_used': false},
+                },
+              ),
+            );
+          },
+        ),
+      );
+
+      final ai = AiService(
+        dio: dio,
+        tokenProvider: () async => 'firebase-jwt-123',
+      );
+      await ai.recommend({'wardrobe': []});
+      expect(captured?.headers['Authorization'], 'Bearer firebase-jwt-123');
     });
   });
 }
